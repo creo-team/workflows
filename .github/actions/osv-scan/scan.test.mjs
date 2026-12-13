@@ -66,3 +66,25 @@ test('follows page tokens, retries a 503, and fails on a malicious match', async
 		server.close()
 	}
 })
+
+test('fails closed when OSV answers fewer results than it was asked', async () => {
+	const server = createServer((request, response) => {
+		request.resume()
+		request.on('end', () => {
+			response.setHeader('content-type', 'application/json')
+			response.end(JSON.stringify({ results: [{}] }))
+		})
+	})
+	await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+	const { dir, lockfile } = writeLockfile()
+	const env = { ...process.env, OSV_API_URL: `http://127.0.0.1:${server.address().port}/v1`, GITHUB_STEP_SUMMARY: '' }
+	try {
+		const failure = await run(process.execPath, [SCAN, '--lockfile', lockfile, '--ignore', join(dir, 'none.json')], { env }).catch(
+			(error) => error,
+		)
+		assert.notEqual(failure.code ?? 0, 0)
+		assert.match(failure.stderr, /answered 1 results for 2 queries/)
+	} finally {
+		server.close()
+	}
+})
