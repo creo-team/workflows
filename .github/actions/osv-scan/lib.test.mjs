@@ -142,3 +142,16 @@ test('the report names counts, failures, and expired ignores', () => {
 	assert.match(report, /Ignore for X expired on 2026-12-01/)
 	assert.match(formatReport({ findings: [], expired: [], scanned: 0, threshold: Severity.HIGH }), /clear/)
 })
+
+test('lists each expired ignore on its own line', () => {
+	const report = formatReport({
+		findings: [],
+		expired: [
+			{ id: 'X', expires: '2026-12-01' },
+			{ id: 'Y', expires: '2026-12-02' },
+		],
+		scanned: 0,
+		threshold: Severity.HIGH,
+	})
+	assert.match(report, /^- Ignore for X expired on 2026-12-01: decide again or fix\.\n- Ignore for Y expired/m)
+})

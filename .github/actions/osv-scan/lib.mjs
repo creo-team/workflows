@@ -171,6 +171,6 @@ export function formatReport({ findings, expired, scanned, threshold }) {
 		}
 		lines.push('')
 	}
-	for (const entry of expired) lines.push(`Ignore for ${entry.id} expired on ${entry.expires}: decide again or fix.`)
+	for (const entry of expired) lines.push(`- Ignore for ${entry.id} expired on ${entry.expires}: decide again or fix.`)
 	return lines.join('\n')
 }
