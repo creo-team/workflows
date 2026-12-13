@@ -13,8 +13,10 @@ export const MALICIOUS_ID_PREFIX = 'MAL-'
 /** The longest an ignore may run before it must be re-decided (owner standard: 90 days). */
 export const MAX_IGNORE_DAYS = 90
 
-const MS_PER_DAY = 86_400_000
 const NODE_MODULES = 'node_modules/'
+/** The only keys an ignore entry may carry: a misspelled `package` must not widen it to every package. */
+const IGNORE_KEYS = new Set(['id', 'package', 'reason', 'expires'])
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 
 /**
  * Every installed registry package in an npm v2/v3 lockfile, once per name and version.
@@ -83,26 +85,38 @@ export function getFixedVersions(record, name) {
 
 /**
  * Validates the ignore file and splits it into entries still in force and ones that
- * lapsed. An entry needs an id, a reason, and an expiry no more than 90 days out.
+ * lapsed. An entry needs an id, a reason, and an expiry no more than 90 days out,
+ * and may carry nothing else.
  *
- * @param today - The scan's date, so tests and runs agree on "now".
+ * @param today - The scan's date, so tests and runs agree on "now". Expiry is
+ *   compared by whole UTC days: an entry may run through the end of day 90.
  */
 export function readIgnores(entries, today) {
 	if (!Array.isArray(entries)) throw new Error('Ignore file must be a JSON array')
 	const active = []
 	const expired = []
-	const latest = today.getTime() + MAX_IGNORE_DAYS * MS_PER_DAY
+	const latest = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + MAX_IGNORE_DAYS, 23, 59, 59)
 	for (const entry of entries) {
-		if (!entry?.id || !entry.reason || !entry.expires) {
+		if (!entry?.id || typeof entry.reason !== 'string' || !entry.reason.trim() || !entry.expires) {
 			throw new Error(`Ignore entry needs id, reason and expires: ${JSON.stringify(entry)}`)
 		}
-		const expires = Date.parse(`${entry.expires}T23:59:59Z`)
-		if (Number.isNaN(expires)) throw new Error(`Ignore entry ${entry.id} has an unreadable expires date`)
+		const unknown = Object.keys(entry).filter((key) => !IGNORE_KEYS.has(key))
+		if (unknown.length) throw new Error(`Ignore entry ${entry.id} has unknown keys: ${unknown.join(', ')}`)
+		const expires = readExpiry(entry.expires)
+		if (expires === undefined) throw new Error(`Ignore entry ${entry.id} has an unreadable expires date`)
 		if (expires > latest) throw new Error(`Ignore entry ${entry.id} expires more than ${MAX_IGNORE_DAYS} days out`)
 		if (expires < today.getTime()) expired.push(entry)
 		else active.push(entry)
 	}
 	return { active, expired }
+}
+
+/** The end of the UTC day `YYYY-MM-DD` names, or undefined for anything else (a date like 02-30 included). */
+function readExpiry(value) {
+	if (typeof value !== 'string' || !ISO_DATE.test(value)) return undefined
+	const endOfDay = Date.parse(`${value}T23:59:59Z`)
+	if (Number.isNaN(endOfDay) || new Date(endOfDay).toISOString().slice(0, 10) !== value) return undefined
+	return endOfDay
 }
 
 /** True when an active ignore covers this id for this package (or every package). */

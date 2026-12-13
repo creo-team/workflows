@@ -11,7 +11,7 @@ Scans an npm lockfile against [OSV.dev](https://google.github.io/osv.dev/api) an
 
 Run it locally from a repository root: `node <path to this folder>/scan.mjs --include-dev`.
 
-An accepted finding goes in `.osv-ignore.json` with a reason and an expiry no more than 90 days out; an expired entry fails the scan again:
+An accepted finding goes in `.osv-ignore.json` with a reason and an expiry (`YYYY-MM-DD`, UTC) no more than 90 days out; an entry with any other key is refused, and an expired entry fails the scan again:
 
 ```json
 [{ "id": "GHSA-xxxx-xxxx-xxxx", "package": "example", "reason": "dev-only tool, no untrusted input", "expires": "2027-02-01" }]
