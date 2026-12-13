@@ -1,0 +1,29 @@
+name: OSV scan
+description: Scan an npm lockfile against OSV.dev (keyless) and fail on high or critical advisories and on any malicious package.
+inputs:
+  lockfile:
+    description: Path to package-lock.json (npm lockfileVersion 2 or 3).
+    default: package-lock.json
+  ignore:
+    description: Path to the ignore file, a JSON array of { id, package?, reason, expires } with expires at most 90 days out.
+    default: .osv-ignore.json
+  threshold:
+    description: Lowest severity that fails the run (LOW, MODERATE, HIGH, CRITICAL). Malicious packages always fail.
+    default: HIGH
+  include-dev:
+    description: Also scan packages only dev installs use.
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - name: Scan
+      shell: bash
+      env:
+        OSV_LOCKFILE: ${{ inputs.lockfile }}
+        OSV_IGNORE: ${{ inputs.ignore }}
+        OSV_THRESHOLD: ${{ inputs.threshold }}
+        OSV_INCLUDE_DEV: ${{ inputs.include-dev }}
+      run: |
+        dev_flag=""
+        if [ "$OSV_INCLUDE_DEV" = "true" ]; then dev_flag="--include-dev"; fi
+        node "$GITHUB_ACTION_PATH/scan.mjs" --lockfile "$OSV_LOCKFILE" --ignore "$OSV_IGNORE" --threshold "$OSV_THRESHOLD" $dev_flag
