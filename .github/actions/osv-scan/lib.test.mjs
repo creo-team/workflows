@@ -2,11 +2,15 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
 	buildFindings,
+	checkFloors,
+	compareVersions,
+	FLOOR_ID_PREFIX,
 	chunk,
 	formatReport,
 	getFixedVersions,
 	getSeverity,
 	listLockfilePackages,
+	readFloors,
 	readIgnores,
 	Severity,
 } from './lib.mjs'
@@ -129,4 +133,44 @@ test('the report names counts, failures, and expired ignores', () => {
 	assert.match(report, /\[MAL-1\]\(https:\/\/osv\.dev\/vulnerability\/MAL-1\)/)
 	assert.match(report, /Ignore for X expired on 2026-12-01/)
 	assert.match(formatReport({ findings: [], expired: [], scanned: 0, threshold: Severity.HIGH }), /clear/)
+})
+
+test('compares versions by number, with a release above its prereleases', () => {
+	assert.equal(compareVersions('1.7.16', '1.7.16'), 0)
+	assert.equal(compareVersions('1.7.9', '1.7.16'), -1)
+	assert.equal(compareVersions('1.10.0', '1.9.99'), 1)
+	assert.equal(compareVersions('1.8.0-beta.5', '1.8.0'), -1)
+	assert.equal(compareVersions('1.7.16+build.1', '1.7.16'), 0)
+	assert.throws(() => compareVersions('latest', '1.0.0'), /Unreadable version/)
+})
+
+test('the shared floors file is valid and names better-auth 1.7.16', async () => {
+	const { readFileSync } = await import('node:fs')
+	const floors = readFloors(JSON.parse(readFileSync(new URL('./floors.json', import.meta.url), 'utf8')))
+	assert.ok(floors.some((floor) => floor.package === 'better-auth' && floor.min === '1.7.16'))
+	assert.throws(() => readFloors([{ package: 'x', min: '1.0.0' }]), /needs package, min and reason/)
+})
+
+test('fails a locked package below its floor, whatever its advisories say', () => {
+	const floors = [{ package: 'better-auth', min: '1.7.16', reason: 'session revocation', advisory: 'https://example.test/a' }]
+	const packages = [
+		{ name: 'better-auth', version: '1.7.14' },
+		{ name: 'better-auth', version: '1.7.16' },
+		{ name: 'better-auth', version: '1.7.29' },
+		{ name: 'other', version: '0.0.1' },
+	]
+	const findings = checkFloors({ packages, floors, ignores: [] })
+	assert.equal(findings.length, 1)
+	assert.equal(findings[0].version, '1.7.14')
+	assert.equal(findings[0].id, `${FLOOR_ID_PREFIX}better-auth`)
+	assert.equal(findings[0].failing, true)
+	assert.ok(formatReport({ findings, expired: [], scanned: 4, threshold: Severity.HIGH }).includes('](https://example.test/a)'))
+})
+
+test('an active ignore entry can hold a floor finding, by its FLOOR: id', () => {
+	const floors = [{ package: 'better-auth', min: '1.7.16', reason: 'session revocation' }]
+	const ignores = [{ id: 'FLOOR:better-auth', reason: 'adapter blocked', expires: '2027-01-01' }]
+	const [finding] = checkFloors({ packages: [{ name: 'better-auth', version: '1.7.6' }], floors, ignores })
+	assert.equal(finding.ignored, true)
+	assert.equal(finding.failing, false)
 })
