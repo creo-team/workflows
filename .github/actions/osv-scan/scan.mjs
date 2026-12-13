@@ -1,13 +1,24 @@
 /**
- * Scans an npm lockfile against OSV.dev and fails on high or critical advisories
- * and on any malicious package. Keyless and dependency-free: Node 20+ fetch only.
+ * Scans an npm lockfile against OSV.dev and fails on high or critical advisories,
+ * on any malicious package, and on any package below a floor in floors.json.
+ * Keyless and dependency-free: Node 20+ fetch only.
  *
  * Usage: node scan.mjs [--lockfile package-lock.json] [--ignore .osv-ignore.json]
  *                      [--threshold HIGH] [--include-dev]
  */
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
-import { buildFindings, chunk, formatReport, listLockfilePackages, readIgnores, Severity } from './lib.mjs'
+import { fileURLToPath } from 'node:url'
+import {
+	buildFindings,
+	checkFloors,
+	chunk,
+	formatReport,
+	listLockfilePackages,
+	readFloors,
+	readIgnores,
+	Severity,
+} from './lib.mjs'
 
 /** Overridable only so the scan's own test can point it at a local fake. */
 const OSV_API = process.env.OSV_API_URL ?? 'https://api.osv.dev/v1'
@@ -17,6 +28,8 @@ const RECORD_CONCURRENCY = 8
 const REQUEST_TIMEOUT_MS = 30_000
 const RETRIES = 3
 const RETRY_BASE_MS = 1_000
+/** One floors file for every repository, beside this script, so raising a floor is one change. */
+const FLOORS_PATH = fileURLToPath(new URL('./floors.json', import.meta.url))
 
 await main()
 
@@ -27,7 +40,11 @@ async function main() {
 	const { active, expired } = readIgnoreFile(options.ignore)
 	const results = await queryAll(packages)
 	const records = await getRecords(results)
-	const findings = buildFindings({ packages, results, records, ignores: active, threshold: options.threshold })
+	const floors = readFloors(JSON.parse(readFileSync(FLOORS_PATH, 'utf8')))
+	const findings = [
+		...checkFloors({ packages, floors, ignores: active }),
+		...buildFindings({ packages, results, records, ignores: active, threshold: options.threshold }),
+	]
 	const report = formatReport({ findings, expired, scanned: packages.length, threshold: options.threshold })
 	writeReport(report)
 	if (findings.some((finding) => finding.failing)) process.exitCode = 1

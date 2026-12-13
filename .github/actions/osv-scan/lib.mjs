@@ -13,6 +13,9 @@ export const MALICIOUS_ID_PREFIX = 'MAL-'
 /** The longest an ignore may run before it must be re-decided (owner standard: 90 days). */
 export const MAX_IGNORE_DAYS = 90
 
+/** A floor finding's id, `FLOOR:<package>`, so an `.osv-ignore.json` entry can cover it like any advisory. */
+export const FLOOR_ID_PREFIX = 'FLOOR:'
+
 const MS_PER_DAY = 86_400_000
 const NODE_MODULES = 'node_modules/'
 
@@ -139,20 +142,82 @@ export function buildFindings({ packages, results, records, ignores, threshold }
 	return findings.sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity] || a.name.localeCompare(b.name))
 }
 
+/**
+ * Compares two npm versions by major, minor and patch, then a release above its prereleases.
+ * Prereleases compare as plain strings, enough for a floor, which is always a release.
+ */
+export function compareVersions(a, b) {
+	const [aCore, aPre] = splitVersion(a)
+	const [bCore, bPre] = splitVersion(b)
+	for (let index = 0; index < 3; index++) {
+		const difference = (aCore[index] ?? 0) - (bCore[index] ?? 0)
+		if (difference) return Math.sign(difference)
+	}
+	if (aPre === bPre) return 0
+	if (!aPre) return 1
+	if (!bPre) return -1
+	return aPre < bPre ? -1 : 1
+}
+
+function splitVersion(version) {
+	const [core, pre = ''] = String(version).split('+')[0].split(/-(.*)/s)
+	const numbers = core.split('.').map((part) => Number.parseInt(part, 10))
+	if (numbers.length !== 3 || numbers.some(Number.isNaN)) throw new Error(`Unreadable version: ${version}`)
+	return [numbers, pre]
+}
+
+/**
+ * Validates the shared floors file: each entry names a package, the lowest version
+ * allowed, and why. A floor exists for fixes the severity gate misses (Medium auth bugs).
+ */
+export function readFloors(entries) {
+	if (!Array.isArray(entries)) throw new Error('Floors file must be a JSON array')
+	for (const entry of entries) {
+		if (!entry?.package || !entry.min || !entry.reason) {
+			throw new Error(`Floor entry needs package, min and reason: ${JSON.stringify(entry)}`)
+		}
+		compareVersions(entry.min, entry.min)
+	}
+	return entries
+}
+
+/** A failing finding for each locked package below its floor, unless an active ignore covers it. */
+export function checkFloors({ packages, floors, ignores }) {
+	const findings = []
+	for (const floor of floors) {
+		for (const pkg of packages) {
+			if (pkg.name !== floor.package || compareVersions(pkg.version, floor.min) >= 0) continue
+			const id = `${FLOOR_ID_PREFIX}${floor.package}`
+			const ignored = isIgnored(ignores, id, pkg.name)
+			findings.push({
+				...pkg,
+				id,
+				severity: Severity.HIGH,
+				summary: floor.reason,
+				fixed: [floor.min],
+				link: floor.advisory,
+				ignored,
+				failing: !ignored,
+			})
+		}
+	}
+	return findings
+}
+
 /** A Markdown report for the run summary. */
 export function formatReport({ findings, expired, scanned, threshold }) {
 	const failing = findings.filter((finding) => finding.failing)
 	const lines = [
 		`## OSV scan: ${failing.length ? `${failing.length} to fix` : 'clear'}`,
 		'',
-		`${scanned} packages scanned; failing at ${threshold} and above, and on any malicious package.`,
+		`${scanned} packages scanned; failing at ${threshold} and above, on any malicious package, and below any floor.`,
 		'',
 	]
 	if (findings.length) {
 		lines.push('| Package | Version | Advisory | Severity | Fixed in | Status |', '|---|---|---|---|---|---|')
 		for (const finding of findings) {
 			const status = finding.ignored ? 'ignored' : finding.failing ? 'FAIL' : 'below threshold'
-			const link = `[${finding.id}](https://osv.dev/vulnerability/${finding.id})`
+			const link = `[${finding.id}](${finding.link ?? `https://osv.dev/vulnerability/${finding.id}`})`
 			lines.push(`| ${finding.name} | ${finding.version} | ${link} | ${finding.severity} | ${finding.fixed.join(', ') || 'none'} | ${status} |`)
 		}
 		lines.push('')

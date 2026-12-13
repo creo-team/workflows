@@ -1,5 +1,5 @@
 name: OSV scan
-description: Scan an npm lockfile against OSV.dev (keyless) and fail on high or critical advisories and on any malicious package.
+description: Scan an npm lockfile against OSV.dev (keyless) and fail on high or critical advisories, on any malicious package, and below any floor in floors.json.
 inputs:
   lockfile:
     description: Path to package-lock.json (npm lockfileVersion 2 or 3).
