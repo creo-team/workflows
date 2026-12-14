@@ -85,6 +85,18 @@ test('splits ignores into active and expired, and refuses bad ones', () => {
 	assert.throws(() => readIgnores({}, TODAY), /array/)
 })
 
+test('an ignore may run through the end of day 90, and not a day more', () => {
+	assert.deepEqual(readIgnores([{ id: 'A', reason: 'r', expires: '2027-03-13' }], TODAY).active.map((entry) => entry.id), ['A'])
+	assert.throws(() => readIgnores([{ id: 'B', reason: 'r', expires: '2027-03-14' }], TODAY), /90 days/)
+})
+
+test('refuses an ignore with an unknown key, an impossible date, or a blank reason', () => {
+	assert.throws(() => readIgnores([{ id: 'A', reason: 'r', expires: '2027-01-01', pakage: 'next' }], TODAY), /unknown keys: pakage/)
+	assert.throws(() => readIgnores([{ id: 'B', reason: 'r', expires: '2027-02-30' }], TODAY), /unreadable/)
+	assert.throws(() => readIgnores([{ id: 'C', reason: 'r', expires: '2027-1-5' }], TODAY), /unreadable/)
+	assert.throws(() => readIgnores([{ id: 'D', reason: ' ', expires: '2027-01-01' }], TODAY), /reason/)
+})
+
 const PACKAGES = [
 	{ name: 'next', version: '15.0.0' },
 	{ name: 'tiny', version: '1.0.0' },
@@ -133,6 +145,19 @@ test('the report names counts, failures, and expired ignores', () => {
 	assert.match(report, /\[MAL-1\]\(https:\/\/osv\.dev\/vulnerability\/MAL-1\)/)
 	assert.match(report, /Ignore for X expired on 2026-12-01/)
 	assert.match(formatReport({ findings: [], expired: [], scanned: 0, threshold: Severity.HIGH }), /clear/)
+})
+
+test('lists each expired ignore on its own line', () => {
+	const report = formatReport({
+		findings: [],
+		expired: [
+			{ id: 'X', expires: '2026-12-01' },
+			{ id: 'Y', expires: '2026-12-02' },
+		],
+		scanned: 0,
+		threshold: Severity.HIGH,
+	})
+	assert.match(report, /^- Ignore for X expired on 2026-12-01: decide again or fix\.\n- Ignore for Y expired/m)
 })
 
 test('compares versions by number, with a release above its prereleases', () => {

@@ -85,6 +85,10 @@ async function queryPages(queries) {
 	let pending = queries.map((query, index) => ({ query, index }))
 	while (pending.length) {
 		const body = await postJson(`${OSV_API}/querybatch`, { queries: pending.map(({ query }) => query) })
+		// A short answer would leave the missing packages looking clean: fail closed instead.
+		if (!Array.isArray(body?.results) || body.results.length !== pending.length) {
+			throw new Error(`OSV querybatch answered ${body?.results?.length ?? 'no'} results for ${pending.length} queries`)
+		}
 		const next = []
 		body.results.forEach((result, position) => {
 			const { query, index } = pending[position]
