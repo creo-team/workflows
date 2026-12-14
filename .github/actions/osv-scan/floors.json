@@ -1,0 +1,14 @@
+[
+	{
+		"package": "better-auth",
+		"min": "1.7.16",
+		"reason": "November 2026 security release: GHSA-fvxx-76fc-893x (revoked sessions stay valid with the cookie cache) and ten more fixes, most rated Medium, so the severity gate alone passes them",
+		"advisory": "https://vercel.com/kb/bulletin/better-auth-november-2026-security-release"
+	},
+	{
+		"package": "@better-auth/core",
+		"min": "1.7.16",
+		"reason": "Ships with better-auth at the same version; the same release",
+		"advisory": "https://vercel.com/kb/bulletin/better-auth-november-2026-security-release"
+	}
+]

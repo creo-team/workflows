@@ -40,13 +40,16 @@ function startFakeOsv() {
 	return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)))
 }
 
-function writeLockfile() {
+/** An ISO date `days` from now, so the fixture's ignore never lapses. */
+function getDateInDays(days) {
+	return new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10)
+}
+
+function writeLockfile(extra = {}) {
 	const dir = mkdtempSync(join(tmpdir(), 'osv-scan-'))
 	const lockfile = join(dir, 'package-lock.json')
-	writeFileSync(
-		lockfile,
-		JSON.stringify({ lockfileVersion: 3, packages: { '': {}, 'node_modules/next': { version: '15.0.0' }, 'node_modules/ok': { version: '1.0.0' } } }),
-	)
+	const packages = { '': {}, 'node_modules/next': { version: '15.0.0' }, 'node_modules/ok': { version: '1.0.0' }, ...extra }
+	writeFileSync(lockfile, JSON.stringify({ lockfileVersion: 3, packages }))
 	return { dir, lockfile }
 }
 
@@ -84,6 +87,23 @@ test('fails closed when OSV answers fewer results than it was asked', async () =
 		)
 		assert.notEqual(failure.code ?? 0, 0)
 		assert.match(failure.stderr, /answered 1 results for 2 queries/)
+	} finally {
+		server.close()
+	}
+})
+
+test('fails a package below the shared floor even when OSV reports nothing above the threshold', async () => {
+	const server = await startFakeOsv()
+	const { dir, lockfile } = writeLockfile({ 'node_modules/better-auth': { version: '1.7.14' } })
+	writeFileSync(join(dir, 'ignore.json'), JSON.stringify([{ id: 'MAL-two', reason: 'fixture', expires: getDateInDays(30) }]))
+	const env = { ...process.env, OSV_API_URL: `http://127.0.0.1:${server.address().port}/v1`, GITHUB_STEP_SUMMARY: '' }
+	try {
+		const failure = await run(process.execPath, [SCAN, '--lockfile', lockfile, '--ignore', join(dir, 'ignore.json')], { env }).catch(
+			(error) => error,
+		)
+		assert.equal(failure.code, 1)
+		assert.match(failure.stdout, /\| better-auth \| 1\.7\.14 \| \[FLOOR:better-auth\].*\| 1\.7\.16 \| FAIL \|/)
+		assert.match(failure.stdout, /MAL-two.*ignored/)
 	} finally {
 		server.close()
 	}
